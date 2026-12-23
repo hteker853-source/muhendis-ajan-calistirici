@@ -12,6 +12,7 @@ on:
       hakem_taban: {required: true}
       sure_sn: {required: false, default: '16200'}
 permissions: {}
+concurrency: {group: olcum, cancel-in-progress: false}
 jobs:
   gorev:
     runs-on: ubuntu-24.04

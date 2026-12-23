@@ -18,4 +18,7 @@ p.write_text(s)
 PY
 git init -q && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -qm calisma
 cd "$RUNNER_TEMP/ple"
+if [ "$GOREV" = kontrol ]; then
+  exec uv run python -m kit check "$RUNNER_TEMP/giris" --cancel-test
+fi
 uv run python eval/run.py "$RUNNER_TEMP/giris" --tasks "$GOREV" --out "$gizli/kosu"
