@@ -54,7 +54,7 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           MODEL_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           AJAN_GORU_ANAHTARI: ${{ contains(matrix.kat, 'goruntu') && secrets.GEMINI_API_KEY || '' }}
-          AJAN_GORU_SINIR_USD: '0.15'
+          AJAN_GORU_SINIR_USD: '0.20'
           JUDGE_MODEL: ${{ inputs.hakem_model }}
           JUDGE_BASE_URL: ${{ inputs.hakem_taban }}
           JUDGE_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
