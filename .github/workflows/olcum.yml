@@ -1,0 +1,68 @@
+name: olcum
+on:
+  workflow_dispatch:
+    inputs:
+      gorevler: {description: 'JSON liste', required: true}
+      tekrarlar: {description: 'JSON liste', required: true, default: '[1]'}
+      kod_surumu: {description: 'özel depo commit', required: true}
+      katmanlar: {required: false, default: ''}
+      model_api: {required: true}
+      model_taban: {required: false, default: ''}
+      hakem_model: {required: true}
+      hakem_taban: {required: true}
+      sure_sn: {required: false, default: '16200'}
+permissions: {}
+jobs:
+  gorev:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        gorev: ${{ fromJSON(inputs.gorevler) }}
+        tekrar: ${{ fromJSON(inputs.tekrarlar) }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h / | tail -1
+      - name: araclar
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null 2>&1
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/uv" tool install -q harbor==0.20.0 --with websockets
+          git clone -q https://github.com/google-research/ple "$RUNNER_TEMP/ple"
+          git -C "$RUNNER_TEMP/ple" checkout -q 40357c967e22240509792623c54ffd4a61e044d3
+      - name: kod
+        env:
+          KOD_ANAHTARI: ${{ secrets.KOD_ANAHTARI }}
+          KOD_DEPOSU: ${{ secrets.KOD_DEPOSU }}
+          SURUM: ${{ inputs.kod_surumu }}
+        run: |
+          baslik="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$KOD_ANAHTARI" | base64 -w0)"
+          git -c http.extraheader="$baslik" clone -q "https://github.com/$KOD_DEPOSU" giris >/dev/null 2>&1 || { echo "kod alinamadi"; exit 1; }
+          git -C giris checkout -q "$SURUM" 2>/dev/null || { echo "surum yok"; exit 1; }
+      - name: calistir
+        env:
+          GOREV: ${{ matrix.gorev }}
+          KATMANLAR: ${{ inputs.katmanlar }}
+          MODEL_API: ${{ inputs.model_api }}
+          MODEL_TABAN: ${{ inputs.model_taban }}
+          SURE_SN: ${{ inputs.sure_sn }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          MODEL_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          JUDGE_MODEL: ${{ inputs.hakem_model }}
+          JUDGE_BASE_URL: ${{ inputs.hakem_taban }}
+          JUDGE_API_KEY: ${{ contains(inputs.hakem_taban, 'nvidia') && secrets.NVIDIA_API_KEY || secrets.GEMINI_API_KEY }}
+          SIFRE_ALICI: olcum@muhendis-ajan
+        run: |
+          gpg --batch --quiet --import sonuc_acik.asc
+          ./calistir.sh "$RUNNER_TEMP/gizli" sonuc.tar.gz.gpg -- ./gorev.sh "$RUNNER_TEMP/gizli"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sonuc-${{ matrix.gorev }}-${{ matrix.tekrar }}
+          path: sonuc.tar.gz.gpg
+          if-no-files-found: ignore
