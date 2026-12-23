@@ -52,11 +52,12 @@ jobs:
           MODEL_TABAN: ${{ inputs.model_taban }}
           SURE_SN: ${{ inputs.sure_sn }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          MODEL_API_KEY: ${{ contains(inputs.model_taban, 'nvidia') && secrets.NVIDIA_API_KEY || secrets.GEMINI_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MODEL_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          AJAN_GORU_ANAHTARI: ${{ contains(matrix.kat, 'goruntu') && secrets.GEMINI_API_KEY || '' }}
+          AJAN_GORU_SINIR_USD: '0.15'
           JUDGE_MODEL: ${{ inputs.hakem_model }}
           JUDGE_BASE_URL: ${{ inputs.hakem_taban }}
-          JUDGE_API_KEY: ${{ contains(inputs.hakem_taban, 'nvidia') && secrets.NVIDIA_API_KEY || secrets.GEMINI_API_KEY }}
+          JUDGE_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           SIFRE_ALICI: olcum@muhendis-ajan
         run: |
           gpg --batch --quiet --import sonuc_acik.asc

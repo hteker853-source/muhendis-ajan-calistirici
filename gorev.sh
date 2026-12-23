@@ -7,6 +7,7 @@ set -eu
 case "${MODEL_API:-} ${JUDGE_MODEL:-}" in *gemini*) echo "gemini modeli yasak (ucretli)"; exit 64;; esac
 gizli=$1
 cp -r giris "$RUNNER_TEMP/giris"
+mkdir -p "$RUNNER_TEMP/calistirici" && cp yama.py goru_vekil.py "$RUNNER_TEMP/calistirici/"
 cd "$RUNNER_TEMP/giris"
 python3 - <<'PY'
 import json, os, pathlib, re
@@ -18,6 +19,7 @@ s = re.sub(r"(?m)^  KATMANLAR: .*$", "  KATMANLAR: " + json.dumps(os.environ.get
 s += "  SURE_SINIRI_SN: " + json.dumps(os.environ.get("SURE_SN", "16200")) + "\n"
 p.write_text(s)
 PY
+case ",${KATMANLAR:-}," in *,goruntu,*) python3 "$RUNNER_TEMP/calistirici/yama.py" "$PWD" "$RUNNER_TEMP/ple";; *) unset AJAN_GORU_ANAHTARI;; esac
 git init -q && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -qm calisma
 cd "$RUNNER_TEMP/ple"
 if [ "$GOREV" = kontrol ]; then
