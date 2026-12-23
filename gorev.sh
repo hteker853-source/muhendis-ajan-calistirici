@@ -3,6 +3,8 @@
 # Girdiler ortamdan: GOREV KATMANLAR MODEL_API MODEL_TABAN SURE_SN HF_TOKEN
 # MODEL_API_KEY | GEMINI_API_KEY, JUDGE_BASE_URL JUDGE_API_KEY JUDGE_MODEL
 set -eu
+# Google anahtarı ücretli kademede: Gemini modelleri faturalanır, burada asla çağrılmaz.
+case "${MODEL_API:-} ${JUDGE_MODEL:-}" in *gemini*) echo "gemini modeli yasak (ucretli)"; exit 64;; esac
 gizli=$1
 cp -r giris "$RUNNER_TEMP/giris"
 cd "$RUNNER_TEMP/giris"
