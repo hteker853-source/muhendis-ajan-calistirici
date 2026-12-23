@@ -14,6 +14,7 @@ import urllib.request
 
 # $ / 1M jeton: girdi, çıktı (düşünme dahil). KAYNAK: resmî fiyat sayfası, 23.12.
 FIYATLAR = {"gemini-3.1-flash-lite": (0.25, 1.50), "gemini-4-neon": (3.00, 15.00)}
+ONBELLEK = {"gemini-3.1-flash-lite": 0.025, "gemini-4-neon": 0.15}  # önbellekten okunan girdi
 RESIM_JETONU = 2240  # resmî en yüksek değer (ultra_high); high = 1120
 PAY_JETONU = 1000    # biçim ekleri için
 
@@ -81,17 +82,47 @@ def _resim_ayikla(x, sayac):
     return x
 
 
-def en_cok_usd(model, govde, cikti_tavani):
-    """Üst sınır: bir jeton en az bir bayttır, görüntü en çok RESIM_JETONU'dur."""
+def _jeton_ust(x):
+    """Bir jeton en az bir bayttır, görüntü en çok RESIM_JETONU'dur."""
     resim = [0]
-    metin = json.dumps(_resim_ayikla(govde, resim), ensure_ascii=False).encode("utf-8", "replace")
-    girdi = len(metin) + resim[0] * RESIM_JETONU + PAY_JETONU
+    metin = json.dumps(_resim_ayikla(x, resim), ensure_ascii=False).encode("utf-8", "replace")
+    return len(metin) + resim[0] * RESIM_JETONU
+
+
+class Uzayan:
+    """Uzayan konuşmada daha dar ama yine kesin sınır: bir önceki isteğin FATURALANAN girdisi
+    ile yalnız sona eklenen mesajların baytı. Ön ek aynen tutmuyorsa kullanılmaz."""
+
+    def __init__(self):
+        self.son = []  # (mesaj dışı alanlar, mesajlar, faturalanan girdi)
+
+    @staticmethod
+    def _ayir(govde):
+        sabit = json.dumps({k: v for k, v in govde.items() if k in ("model", "tools")}, sort_keys=True)
+        return sabit, [json.dumps(m, sort_keys=True) for m in govde.get("messages", [])]
+
+    def ust(self, govde):
+        sabit, mesajlar = self._ayir(govde)
+        uyan = [(len(m), g) for s, m, g in self.son if s == sabit and mesajlar[:len(m)] == m]
+        if not uyan:
+            return None
+        n, girdi = max(uyan)
+        return girdi + _jeton_ust(govde["messages"][n:]) + PAY_JETONU
+
+    def kaydet(self, govde, girdi):
+        self.son.append((*self._ayir(govde), girdi))
+
+
+def en_cok_usd(model, govde, cikti_tavani, girdi_ust=None):
+    girdi = _jeton_ust(govde) + PAY_JETONU
+    if girdi_ust is not None:
+        girdi = min(girdi, girdi_ust)
     fg, fc = FIYATLAR[model]
     return (girdi * fg + cikti_tavani * fc) / 1e6
 
 
 def _kullanim(metin):
-    """(girdi, çıktı+düşünme) ya da None. Yerel generateContent ve OpenAI uyumlu (SSE dahil)."""
+    """(girdi, çıktı+düşünme, önbellekten) ya da None. Yerel generateContent ve OpenAI uyumlu (SSE dahil)."""
     try:
         satirlar = [x[6:] for x in metin.splitlines() if x.startswith("data: ") and x != "data: [DONE]"]
         olaylar = [json.loads(x) for x in satirlar] if satirlar else [json.loads(metin)]
@@ -99,17 +130,19 @@ def _kullanim(metin):
             u = o.get("usageMetadata")
             if u and "promptTokenCount" in u:
                 g = u["promptTokenCount"]
-                return g, max(u.get("candidatesTokenCount", 0) + u.get("thoughtsTokenCount", 0), u.get("totalTokenCount", g) - g)
+                c = max(u.get("candidatesTokenCount", 0) + u.get("thoughtsTokenCount", 0), u.get("totalTokenCount", g) - g)
+                return g, c, min(g, u.get("cachedContentTokenCount") or 0)
             u = o.get("usage")
             if u and "prompt_tokens" in u:
                 g = u["prompt_tokens"]
-                return g, max(u.get("completion_tokens", 0), u.get("total_tokens", g) - g)
+                c = max(u.get("completion_tokens", 0), u.get("total_tokens", g) - g)
+                return g, c, min(g, (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)
     except (ValueError, TypeError, AttributeError):
         pass
     return None
 
 
-def gonder(kasa, model, url, basliklar, govde, cikti_tavani, zaman_asimi=400, kaydet=None):
+def gonder(kasa, model, url, basliklar, govde, cikti_tavani, zaman_asimi=400, kaydet=None, uzayan=None):
     """Ayır -> gönder -> kapat. Dönen: (http_kodu, içerik_turu, yanıt_bayt, kayıt).
 
     Çıktı tavanı burada gövdeye yazılır; çağıran unutamaz. Yetersiz bütçede Yetersiz yükselir.
@@ -123,7 +156,7 @@ def gonder(kasa, model, url, basliklar, govde, cikti_tavani, zaman_asimi=400, ka
         for k in ("max_completion_tokens", "n"):
             govde.pop(k, None)
         govde["max_tokens"] = cikti_tavani
-    ayrilan = en_cok_usd(model, govde, cikti_tavani)
+    ayrilan = en_cok_usd(model, govde, cikti_tavani, uzayan.ust(govde) if uzayan else None)
     kimlik = kasa.ayir(ayrilan)
     istek = urllib.request.Request(url, data=json.dumps(govde).encode(),
                                    headers={**basliklar, "Content-Type": "application/json"})
@@ -139,8 +172,10 @@ def gonder(kasa, model, url, basliklar, govde, cikti_tavani, zaman_asimi=400, ka
             u = _kullanim(yanit.decode("utf-8", "replace"))
             if u:
                 fg, fc = FIYATLAR[model]
-                gercek = (u[0] * fg + u[1] * fc) / 1e6
-                kayit.update(girdi=u[0], cikti=u[1])
+                gercek = ((u[0] - u[2]) * fg + u[2] * ONBELLEK[model] + u[1] * fc) / 1e6
+                kayit.update(girdi=u[0], cikti=u[1], onbellek=u[2])
+                if uzayan:
+                    uzayan.kaydet(govde, u[0])
         elif 400 <= kod < 500:
             gercek = 0.0  # reddedilen istek faturalanmaz
     finally:  # ağ hatasında gercek None kalır: ayrılan harcanmış sayılır
