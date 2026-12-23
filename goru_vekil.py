@@ -10,20 +10,20 @@ import io
 import json
 import os
 import sys
+import tempfile
 import threading
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import kasa
 from goru_istem import KURAL, PARCA, parcalar_kutulari
 
 MODEL = "gemini-3.1-flash-lite"  # başka model kabul edilmez (Halil, 23.12)
-FIYAT = (0.25, 1.50)  # $ / 1M girdi, çıktı (düşünme dahil)
 EN_COK_CIKTI = 8000
-SINIR = float(os.environ.get("AJAN_GORU_SINIR_USD", "0.20"))
+SINIR = float(os.environ.get("AJAN_GORU_SINIR_USD", "0.10"))
 UPSTREAM = os.environ.get("AJAN_GORU_UPSTREAM", "https://generativelanguage.googleapis.com")
 BUYUK = 2500  # piksel; bundan büyük pafta parçalara bölünür
 kilit = threading.Lock()
-harcanan = 0.0
+KASA = kasa.Kasa(os.path.join(tempfile.mkdtemp(prefix="goru-kasa."), "kasa.json"), SINIR)
 
 
 def parcalar(messages):
@@ -44,28 +44,18 @@ def parcalar(messages):
 
 
 def cagir(parts):
-    """Tek Flash-Lite çağrısı; sınır ve maliyet kaydı burada."""
-    global harcanan
-    if harcanan >= SINIR:
-        raise RuntimeError("image reading budget for this task is used up")
+    """Tek Flash-Lite çağrısı; en yüksek maliyeti kasadan ayrılmadan gönderilmez."""
     govde = {"contents": [{"role": "user", "parts": parts}],
-             "generationConfig": {"maxOutputTokens": EN_COK_CIKTI,
-                                  "mediaResolution": "MEDIA_RESOLUTION_HIGH"}}
-    istek = urllib.request.Request(
-        f"{UPSTREAM}/v1beta/models/{MODEL}:generateContent", data=json.dumps(govde).encode(),
-        headers={"x-goog-api-key": os.environ["AJAN_GORU_ANAHTARI"], "Content-Type": "application/json"})
-    with urllib.request.urlopen(istek, timeout=180) as y:
-        d = json.load(y)
-    u = d.get("usageMetadata", {})
-    girdi = u.get("promptTokenCount", 0)
-    cikti = u.get("candidatesTokenCount", 0) + u.get("thoughtsTokenCount", 0)
-    usd = girdi / 1e6 * FIYAT[0] + cikti / 1e6 * FIYAT[1]
-    harcanan += usd
-    print("MALIYET " + json.dumps({"model": MODEL, "girdi": girdi, "cikti": cikti,
-                                   "usd": round(usd, 6), "toplam": round(harcanan, 6)}),
-          file=sys.stderr, flush=True)
+             "generationConfig": {"mediaResolution": "MEDIA_RESOLUTION_HIGH"}}
+    kod, _, yanit, kayit = kasa.gonder(
+        KASA, MODEL, f"{UPSTREAM}/v1beta/models/{MODEL}:generateContent",
+        {"x-goog-api-key": os.environ["AJAN_GORU_ANAHTARI"]}, govde, EN_COK_CIKTI, zaman_asimi=180)
+    print("MALIYET " + json.dumps(kayit), file=sys.stderr, flush=True)
+    if kod != 200:
+        raise RuntimeError(f"image service returned {kod}")
+    d = json.loads(yanit)
     metin = "".join(p.get("text", "") for p in d["candidates"][0]["content"].get("parts", []))
-    return metin, girdi, cikti
+    return metin, kayit.get("girdi", 0), kayit.get("cikti", 0)
 
 
 def bol(parca):
@@ -99,7 +89,14 @@ def oku(messages):
             return cagir([{"text": istem}] + resimler)
         metinler, girdi, cikti = [], 0, 0
         for yer, resim in kesitler:
-            m, g, c = cagir([{"text": PARCA.format(yer=yer) + istem}, resim])
+            try:
+                m, g, c = cagir([{"text": PARCA.format(yer=yer) + istem}, resim])
+            except kasa.Yetersiz:
+                if not metinler:
+                    raise
+                print("GORU-BUTCE-BITTI", file=sys.stderr, flush=True)
+                metinler.append(f"## {yer} and any later part\n[unreadable: image reading budget used up]")
+                break
             metinler.append(f"## {yer}\n{m}")
             girdi, cikti = girdi + g, cikti + c
     return "\n\n".join(metinler), girdi, cikti

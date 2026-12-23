@@ -7,7 +7,7 @@ set -eu
 case "${MODEL_API:-} ${JUDGE_MODEL:-}" in *gemini*) echo "gemini modeli yasak (ucretli)"; exit 64;; esac
 gizli=$1
 cp -r giris "$RUNNER_TEMP/giris"
-mkdir -p "$RUNNER_TEMP/calistirici" && cp yama.py goru_vekil.py goru_istem.py "$RUNNER_TEMP/calistirici/"
+mkdir -p "$RUNNER_TEMP/calistirici" && cp yama.py goru_vekil.py goru_istem.py kasa.py "$RUNNER_TEMP/calistirici/"
 cd "$RUNNER_TEMP/giris"
 python3 - <<'PY'
 import json, os, pathlib, re
