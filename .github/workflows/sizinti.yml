@@ -1,0 +1,18 @@
+name: sizinti
+on: {workflow_dispatch: {}}
+permissions: {}
+jobs:
+  sina:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: sahte
+        env:
+          SIFRE_ALICI: olcum@muhendis-ajan
+        run: |
+          gpg --batch --quiet --import sonuc_acik.asc
+          ./calistir.sh "$RUNNER_TEMP/gizli" sonuc.tar.gz.gpg -- bash -c 'printf "%s%s\n" SAHTE_GOREV _METNI_9471; printf "%s%s\n" SAHTE_CIKTI _9471 >&2'
+      - uses: actions/upload-artifact@v4
+        with: {name: sizinti, path: sonuc.tar.gz.gpg}

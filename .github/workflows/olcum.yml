@@ -40,8 +40,11 @@ jobs:
           KOD_DEPOSU: ${{ secrets.KOD_DEPOSU }}
           SURUM: ${{ inputs.kod_surumu }}
         run: |
-          baslik="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$KOD_ANAHTARI" | base64 -w0)"
-          git -c http.extraheader="$baslik" clone -q "https://github.com/$KOD_DEPOSU" giris >/dev/null 2>&1 || { echo "kod alinamadi"; exit 1; }
+          install -m 700 -d "$RUNNER_TEMP/ssh"
+          (umask 077; printf '%s\n' "$KOD_ANAHTARI" > "$RUNNER_TEMP/ssh/anahtar")
+          GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/ssh/anahtar -o IdentitiesOnly=yes -o UserKnownHostsFile=$PWD/github_known_hosts" \
+            git clone -q "git@github.com:$KOD_DEPOSU.git" giris >/dev/null 2>&1 || { echo "kod alinamadi"; rm -rf "$RUNNER_TEMP/ssh"; exit 1; }
+          rm -rf "$RUNNER_TEMP/ssh"
           git -C giris checkout -q "$SURUM" 2>/dev/null || { echo "surum yok"; exit 1; }
       - name: calistir
         env:
@@ -51,7 +54,7 @@ jobs:
           MODEL_TABAN: ${{ inputs.model_taban }}
           SURE_SN: ${{ inputs.sure_sn }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          MODEL_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          MODEL_API_KEY: ${{ contains(inputs.model_taban, 'nvidia') && secrets.NVIDIA_API_KEY || secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           JUDGE_MODEL: ${{ inputs.hakem_model }}
           JUDGE_BASE_URL: ${{ inputs.hakem_taban }}
