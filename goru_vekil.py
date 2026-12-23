@@ -148,7 +148,7 @@ def tak(serve):
     def ayar(*a, **k):
         c = asil(*a, **k)
         c["auxiliary"]["vision"] = {"provider": "custom", "model": MODEL, "api_key": "vekil",
-                                    "base_url": f"http://127.0.0.1:{srv.server_port}/v1", "timeout": 240}
+                                    "base_url": f"http://127.0.0.1:{srv.server_port}/v1", "timeout": 900}
         return c
 
     serve["hermes_config"] = ayar
