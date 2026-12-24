@@ -45,6 +45,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/ssh"
           git -C giris checkout -q "$SURUM" 2>/dev/null || { echo "surum yok"; exit 1; }
       - name: calistir
+        id: calistir
         env:
           GOREV: ${{ matrix.gorev }}
           KATMANLAR: ${{ matrix.kat }}
@@ -59,7 +60,11 @@ jobs:
           JUDGE_BASE_URL: ${{ inputs.hakem_taban }}
           JUDGE_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           SIFRE_ALICI: olcum@muhendis-ajan
+          PUAN: ${{ matrix.puan }}
+          PUANLA_SIFRE: ${{ matrix.puan && secrets.PUANLA_SIFRE || '' }}
+          SAKLA: '1'
         run: |
+          echo "PUAN_SON_AN=$(($(date +%s) + 320 * 60))" >> "$GITHUB_ENV"
           gpg --batch --quiet --import sonuc_acik.asc
           ./calistir.sh "$RUNNER_TEMP/gizli" sonuc.tar.gz.gpg -- ./gorev.sh "$RUNNER_TEMP/gizli"
       - uses: actions/upload-artifact@v4
@@ -67,4 +72,31 @@ jobs:
         with:
           name: sonuc-${{ matrix.gorev }}-${{ matrix.kat || 'temel' }}-${{ matrix.tekrar }}
           path: sonuc.tar.gz.gpg
+          if-no-files-found: ignore
+      # ilk paket (teslimler içinde) yüklendikten sonra: hakeme ulaşılamadıysa uzun aralıklarla yalnız puanlama
+      - name: puan-gerekli-mi
+        id: puan
+        if: always()
+        run: |
+          [ -n "$(python3 puan_durumu.py "$RUNNER_TEMP/gizli/kosu")" ] && echo gerek=1 >> "$GITHUB_OUTPUT" || true
+      - name: puanla
+        id: puanla
+        if: always() && steps.puan.outputs.gerek == '1'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          JUDGE_MODEL: ${{ inputs.hakem_model }}
+          JUDGE_BASE_URL: ${{ inputs.hakem_taban }}
+          JUDGE_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          SIFRE_ALICI: olcum@muhendis-ajan
+          EK: -puan
+        run: |
+          KOMUT_SINIRI=$(( (PUAN_SON_AN - $(date +%s)) / 60 + 15 ))m ./calistir.sh "$RUNNER_TEMP/gizli" sonuc-puan.tar.gz.gpg -- ./puanla.sh "$RUNNER_TEMP/gizli" && kod=0 || kod=$?
+          [ -f sonuc-puan.tar.gz.gpg ] && mv sonuc-puan.tar.gz.gpg sonuc.tar.gz.gpg
+          exit $kod
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.puanla.outcome != 'skipped'
+        with:
+          name: sonuc-${{ matrix.gorev }}-${{ matrix.kat || 'temel' }}-${{ matrix.tekrar }}
+          path: sonuc.tar.gz.gpg
+          overwrite: true
           if-no-files-found: ignore
