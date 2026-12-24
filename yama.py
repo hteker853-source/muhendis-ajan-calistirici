@@ -9,7 +9,7 @@ def degistir(yol, eski, yeni):
     yol.write_text(s.replace(eski, yeni))
 
 
-for ad in ("goru_vekil.py", "goru_istem.py", "kasa.py"):
+for ad in ("goru_vekil.py", "kasa.py"):
     shutil.copy(pathlib.Path(__file__).with_name(ad), giris / ad)
 degistir(giris / "submission.yaml", "\nserve: ", "\n  && uv pip install -q --python /opt/harness/venv/bin/python pillow\nserve: ")
 degistir(giris / "serve.py", 'if __name__ == "__main__":', 'import goru_vekil\ngoru_vekil.tak(globals())\n\nif __name__ == "__main__":')
