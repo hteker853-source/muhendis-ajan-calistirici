@@ -1,0 +1,60 @@
+name: uret
+on:
+  workflow_dispatch:
+    inputs:
+      gorev: {required: true}
+permissions: {}
+concurrency: {group: uret, cancel-in-progress: false}
+jobs:
+  gorev:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    permissions: {contents: write}   # yalnız köprü adresini sürüm eki olarak bırakmak için
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h / | tail -1
+      - name: araclar
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null 2>&1
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/uv" tool install -q harbor==0.20.0 --with websockets
+          git clone -q https://github.com/google-research/ple "$RUNNER_TEMP/ple"
+          git -C "$RUNNER_TEMP/ple" checkout -q 40357c967e22240509792623c54ffd4a61e044d3
+          curl -sSfL -o "$RUNNER_TEMP/cloudflared" https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x "$RUNNER_TEMP/cloudflared"
+      - name: kopru
+        env:
+          KOPRU_ANAHTAR: ${{ secrets.KOPRU_ANAHTAR }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          nohup uv run --no-project --with websockets python kopru.py dis 8765 8766 4000 > "$RUNNER_TEMP/kopru.log" 2>&1 &
+          nohup "$RUNNER_TEMP/cloudflared" tunnel --no-autoupdate --url http://127.0.0.1:8766 > "$RUNNER_TEMP/tunel.log" 2>&1 &
+          for i in $(seq 60); do
+            adres=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$RUNNER_TEMP/tunel.log" | head -1 || true)
+            [ -n "$adres" ] && break; sleep 2
+          done
+          [ -n "$adres" ] || { echo "tunel acilmadi"; exit 1; }
+          echo "$adres" > "kapi-$GITHUB_RUN_ID.txt"
+          gh release view kopru >/dev/null 2>&1 || gh release create kopru --title kopru --notes "gecici baglanti adresleri" >/dev/null
+          gh release upload kopru "kapi-$GITHUB_RUN_ID.txt" --clobber
+      - name: calistir
+        env:
+          GOREV: ${{ inputs.gorev }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          SIFRE_ALICI: olcum@muhendis-ajan
+        run: |
+          gpg --batch --quiet --import sonuc_acik.asc
+          ./calistir.sh "$RUNNER_TEMP/gizli" sonuc.tar.gz.gpg -- ./uret.sh "$RUNNER_TEMP/gizli"
+      - name: adres-sil
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete-asset kopru "kapi-$GITHUB_RUN_ID.txt" --yes || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uret-${{ inputs.gorev }}
+          path: sonuc.tar.gz.gpg
+          if-no-files-found: ignore
