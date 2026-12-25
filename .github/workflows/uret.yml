@@ -1,10 +1,11 @@
 name: uret
+run-name: uret ${{ inputs.gorev }}
 on:
   workflow_dispatch:
     inputs:
       gorev: {required: true}
 permissions: {}
-concurrency: {group: uret, cancel-in-progress: false}
+concurrency: {group: 'uret-${{ inputs.gorev }}', cancel-in-progress: false}
 jobs:
   gorev:
     runs-on: ubuntu-24.04
